@@ -51,6 +51,26 @@ impl TranscriptionEngine {
 // MODEL VALIDATION AND INITIALIZATION
 // ============================================================================
 
+/// Load endpoint/model/key of the "networkWhisper" provider from the saved settings.
+async fn load_network_config<R: Runtime>(
+    app: &AppHandle<R>,
+    model: &str,
+    api_key: Option<String>,
+) -> Result<(String, String, Option<String>), String> {
+    let pool = app.state::<crate::state::AppState>().db_manager.pool().clone();
+    let endpoint = crate::database::repositories::setting::SettingsRepository::get_network_transcription_endpoint(&pool)
+        .await
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    if endpoint.trim().is_empty() {
+        return Err("Network transcription is selected but no server endpoint is saved. Open Settings > Transcription and enter it.".to_string());
+    }
+    if model.trim().is_empty() {
+        return Err("Network transcription is selected but no model is chosen. Open Settings > Transcription and pick one.".to_string());
+    }
+    Ok((endpoint, model.to_string(), api_key))
+}
+
 /// Validate that transcription models (Whisper or Parakeet) are ready before starting recording
 pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     // Check transcript configuration to determine which engine to validate
@@ -135,6 +155,12 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
                 }
             }
         }
+        "networkWhisper" => {
+            info!("🔍 Validating network transcription settings...");
+            load_network_config(app, &config.model, config.api_key.clone())
+                .await
+                .map(|_| ())
+        }
         other => {
             warn!("❌ Unsupported transcription provider for local recording: {}", other);
             Err(format!(
@@ -211,6 +237,14 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                     Err("Parakeet engine not initialized. This should not happen after validation.".to_string())
                 }
             }
+        }
+        "networkWhisper" => {
+            info!("🌐 Initializing network transcription engine");
+            let (endpoint, model, api_key) =
+                load_network_config(app, &config.model, config.api_key.clone()).await?;
+            Ok(TranscriptionEngine::Provider(Arc::new(
+                super::network_provider::NetworkWhisperProvider::new(endpoint, api_key, model),
+            )))
         }
         "localWhisper" | _ => {
             info!("🎤 Initializing Whisper transcription engine");

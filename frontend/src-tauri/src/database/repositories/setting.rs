@@ -172,6 +172,35 @@ impl SettingsRepository {
         Ok(())
     }
 
+    /// Save the endpoint used by the "networkWhisper" transcription provider.
+    pub async fn save_network_transcription_endpoint(
+        pool: &SqlitePool,
+        endpoint: &str,
+    ) -> std::result::Result<(), sqlx::Error> {
+        sqlx::query(
+            r#"
+            INSERT INTO transcript_settings (id, provider, model, networkEndpoint)
+            VALUES ('1', 'parakeet', $1, $2)
+            ON CONFLICT(id) DO UPDATE SET networkEndpoint = $2
+            "#,
+        )
+        .bind(crate::config::DEFAULT_PARAKEET_MODEL)
+        .bind(endpoint)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_network_transcription_endpoint(
+        pool: &SqlitePool,
+    ) -> std::result::Result<Option<String>, sqlx::Error> {
+        let endpoint: Option<Option<String>> =
+            sqlx::query_scalar("SELECT networkEndpoint FROM transcript_settings WHERE id = '1' LIMIT 1")
+                .fetch_optional(pool)
+                .await?;
+        Ok(endpoint.flatten())
+    }
+
     pub async fn save_transcript_api_key(
         pool: &SqlitePool,
         provider: &str,
@@ -184,6 +213,7 @@ impl SettingsRepository {
             "elevenLabs" => "elevenLabsApiKey",
             "groq" => "groqApiKey",
             "openai" => "openaiApiKey",
+            "networkWhisper" => "networkApiKey",
             _ => {
                 return Err(sqlx::Error::Protocol(
                     format!("Invalid provider: {}", provider).into(),
@@ -216,6 +246,7 @@ impl SettingsRepository {
             "elevenLabs" => "elevenLabsApiKey",
             "groq" => "groqApiKey",
             "openai" => "openaiApiKey",
+            "networkWhisper" => "networkApiKey",
             _ => {
                 return Err(sqlx::Error::Protocol(
                     format!("Invalid provider: {}", provider).into(),
@@ -344,5 +375,48 @@ impl SettingsRepository {
         .await?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod network_transcription_tests {
+    use super::*;
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    async fn migrated_pool() -> SqlitePool {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        pool
+    }
+
+    #[tokio::test]
+    async fn network_endpoint_and_key_round_trip() {
+        let pool = migrated_pool().await;
+        assert_eq!(SettingsRepository::get_network_transcription_endpoint(&pool).await.unwrap(), None);
+
+        SettingsRepository::save_network_transcription_endpoint(&pool, "https://ai.local/v1").await.unwrap();
+        SettingsRepository::save_transcript_config(&pool, "networkWhisper", "whisper-large-v3-turbo").await.unwrap();
+        SettingsRepository::save_transcript_api_key(&pool, "networkWhisper", "sk-test").await.unwrap();
+
+        assert_eq!(
+            SettingsRepository::get_network_transcription_endpoint(&pool).await.unwrap().as_deref(),
+            Some("https://ai.local/v1")
+        );
+        assert_eq!(
+            SettingsRepository::get_transcript_api_key(&pool, "networkWhisper").await.unwrap().as_deref(),
+            Some("sk-test")
+        );
+        let config = SettingsRepository::get_transcript_config(&pool).await.unwrap().unwrap();
+        assert_eq!(config.provider, "networkWhisper");
+        assert_eq!(config.model, "whisper-large-v3-turbo");
+
+        // saving the endpoint again must not reset the selected provider/model
+        SettingsRepository::save_network_transcription_endpoint(&pool, "https://ai.local/v2").await.unwrap();
+        let config = SettingsRepository::get_transcript_config(&pool).await.unwrap().unwrap();
+        assert_eq!(config.provider, "networkWhisper");
     }
 }

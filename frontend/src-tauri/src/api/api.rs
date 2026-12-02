@@ -1324,7 +1324,10 @@ pub async fn api_test_custom_openai_connection<R: Runtime>(
         .header("Content-Type", "application/json")
         .json(&test_request);
 
-    if let Some(key) = api_key.filter(|key| !key.trim().is_empty()) {
+    if let Some(key) = api_key
+        .map(|key| crate::audio::transcription::network_provider::clean_api_key(&key))
+        .filter(|key| !key.is_empty())
+    {
         request = request.header("Authorization", format!("Bearer {}", key));
     }
 
@@ -1433,4 +1436,105 @@ mod external_url_tests {
             assert!(parse_external_url(raw).is_err(), "accepted {raw:?}");
         }
     }
+}
+
+// ============================================================================
+// Network (OpenAI-compatible) transcription + model listing
+// ============================================================================
+
+use crate::audio::transcription::network_provider;
+
+/// Save the endpoint used by the "networkWhisper" transcription provider.
+#[tauri::command]
+pub async fn api_save_network_transcription_endpoint<R: Runtime>(
+    _app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+    endpoint: String,
+) -> Result<serde_json::Value, String> {
+    let endpoint = network_provider::normalize_base_url(&endpoint);
+    if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
+        return Err("Endpoint must start with http:// or https://".to_string());
+    }
+    SettingsRepository::save_network_transcription_endpoint(state.db_manager.pool(), &endpoint)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "status": "success" }))
+}
+
+/// Get the saved endpoint of the "networkWhisper" transcription provider (empty if none).
+#[tauri::command]
+pub async fn api_get_network_transcription_endpoint<R: Runtime>(
+    _app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    SettingsRepository::get_network_transcription_endpoint(state.db_manager.pool())
+        .await
+        .map(|e| e.unwrap_or_default())
+        .map_err(|e| e.to_string())
+}
+
+/// Fetch the model ids offered by an OpenAI-compatible server (`GET {endpoint}/models`).
+/// Used by both the summary (Custom OpenAI) and the network transcription settings.
+#[tauri::command]
+pub async fn api_list_openai_models<R: Runtime>(
+    _app: AppHandle<R>,
+    endpoint: String,
+    api_key: Option<String>,
+) -> Result<Vec<String>, String> {
+    log_info!(
+        "Listing models; endpoint_origin={}",
+        url_origin_for_log(&endpoint)
+    );
+    network_provider::list_openai_models(&endpoint, api_key.as_deref()).await
+}
+
+/// Test the network transcription server by transcribing one second of silence.
+#[tauri::command]
+pub async fn api_test_network_transcription<R: Runtime>(
+    _app: AppHandle<R>,
+    endpoint: String,
+    api_key: Option<String>,
+    model: String,
+) -> Result<serde_json::Value, String> {
+    log_info!(
+        "Network transcription test; endpoint_origin={}, model={}",
+        url_origin_for_log(&endpoint),
+        model
+    );
+    network_provider::test_transcription(&endpoint, api_key.as_deref(), &model).await?;
+    Ok(serde_json::json!({
+        "status": "success",
+        "message": "Connection successful - the server transcribed a test clip"
+    }))
+}
+
+/// No-op initializer so the frontend readiness check can treat the network provider like the local ones.
+#[tauri::command]
+pub async fn network_transcription_init() -> Result<(), String> {
+    Ok(())
+}
+
+/// True when the network provider has an endpoint and a model saved.
+#[tauri::command]
+pub async fn network_transcription_is_ready<R: Runtime>(
+    _app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, String> {
+    let pool = state.db_manager.pool();
+    let endpoint = SettingsRepository::get_network_transcription_endpoint(pool)
+        .await
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    let model = SettingsRepository::get_transcript_config(pool)
+        .await
+        .map_err(|e| e.to_string())?
+        .map(|c| c.model)
+        .unwrap_or_default();
+    Ok(!endpoint.trim().is_empty() && !model.trim().is_empty())
+}
+
+/// The network provider has no downloadable models; kept for the shared readiness check.
+#[tauri::command]
+pub async fn network_transcription_no_downloads() -> Result<Vec<serde_json::Value>, String> {
+    Ok(Vec::new())
 }

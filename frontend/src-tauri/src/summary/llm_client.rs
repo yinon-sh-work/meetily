@@ -350,14 +350,19 @@ pub(crate) async fn generate_summary(
         }
     };
 
-    // Add authorization header for non-Claude providers
+    // Add authorization header for non-Claude providers. Self-hosted providers may run
+    // without a key: skip the header instead of sending an empty "Bearer ".
     if provider != &LLMProvider::Claude {
-        headers.insert(
-            header::AUTHORIZATION,
-            format!("Bearer {}", api_key)
-                .parse()
-                .map_err(|_| "Invalid authorization header".to_string())?,
-        );
+        let key = crate::audio::transcription::network_provider::clean_api_key(api_key);
+        let keyless_ok = matches!(provider, LLMProvider::CustomOpenAI | LLMProvider::Ollama);
+        if !(keyless_ok && key.is_empty()) {
+            headers.insert(
+                header::AUTHORIZATION,
+                format!("Bearer {}", key)
+                    .parse()
+                    .map_err(|_| "Invalid authorization header".to_string())?,
+            );
+        }
     }
     headers.insert(
         header::CONTENT_TYPE,

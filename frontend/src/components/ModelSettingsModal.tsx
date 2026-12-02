@@ -17,6 +17,7 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
+import { NetworkModelPicker } from '@/components/NetworkModelPicker';
 import { Lock, Unlock, Eye, EyeOff, RefreshCw, CheckCircle2, XCircle, ChevronDown, ChevronUp, Download, ExternalLink, Check, ChevronsUpDown } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -972,15 +973,17 @@ export function ModelSettingsModal({
 
             <div>
               <Label htmlFor="custom-model">Model Name *</Label>
-              <Input
-                id="custom-model"
-                value={customOpenAIModel}
-                onChange={(e) => setCustomOpenAIModel(e.target.value)}
-                placeholder="gpt-4, llama-3-70b, etc."
-                className="mt-1"
-              />
+              <div className="mt-1">
+                <NetworkModelPicker
+                  kind="summary"
+                  endpoint={customOpenAIEndpoint}
+                  apiKey={customOpenAIApiKey}
+                  value={customOpenAIModel}
+                  onChange={setCustomOpenAIModel}
+                />
+              </div>
               <p className="text-xs text-muted-foreground mt-1">
-                Model identifier to use for requests
+                Type a model name, or press "Load models" (after entering the endpoint and API key) to pick from the server's list
               </p>
             </div>
 

@@ -860,6 +860,14 @@ pub fn run() {
             api::api_save_custom_openai_config,
             api::api_get_custom_openai_config,
             api::api_test_custom_openai_connection,
+            // Network transcription + model listing
+            api::api_save_network_transcription_endpoint,
+            api::api_get_network_transcription_endpoint,
+            api::api_list_openai_models,
+            api::api_test_network_transcription,
+            api::network_transcription_init,
+            api::network_transcription_is_ready,
+            api::network_transcription_no_downloads,
             // Summary commands
             summary::commands::api_process_transcript,
             summary::commands::api_get_summary,

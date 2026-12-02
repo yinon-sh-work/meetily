@@ -19,6 +19,12 @@ const PROVIDER_COMMANDS: Record<string, ProviderCommands> = {
     hasAvailableModels: 'parakeet_has_available_models',
     getAvailableModels: 'parakeet_get_available_models',
   },
+  // Network (OpenAI-compatible) server: "ready" means endpoint + model are saved.
+  networkWhisper: {
+    initialize: 'network_transcription_init',
+    hasAvailableModels: 'network_transcription_is_ready',
+    getAvailableModels: 'network_transcription_no_downloads',
+  },
 };
 
 export function getProviderCommands(provider: string): ProviderCommands | null {
